@@ -46,6 +46,7 @@ const ENGINE_META: Record<string, EngineMeta> = {
   gemini:   { label: "Gemini",    installHintKey: "", installHint: "npm install -g @google/gemini-cli",        docLink: "https://ai.google.dev/gemini-api/docs/cli" },
   ollama:   { label: "Ollama",    installHintKey: "ollama_install_hint",   defaultEndpoint: "http://localhost:11434" },
   lmstudio: { label: "LM Studio", installHintKey: "lmstudio_install_hint", defaultEndpoint: "http://localhost:1234/v1" },
+  vllm:     { label: "vLLM",      installHintKey: "vllm_install_hint",     defaultEndpoint: "http://localhost:8000" },
 };
 
 // CLI engines whose `models` list comes from the dynamic discovery store
@@ -60,6 +61,7 @@ export function MetaAgentSelector({ onProceed, onSkip, projectName }: Props) {
   const [detections, setDetections] = useState<AgentDetection[] | null>(null);
   const [ollamaEndpoint, setOllamaEndpoint] = useState("http://localhost:11434");
   const [lmstudioEndpoint, setLmstudioEndpoint] = useState("http://localhost:1234/v1");
+  const [vllmEndpoint, setVllmEndpoint] = useState("http://localhost:8000");
 
   const [selectedEngine, setSelectedEngine] = useState<string | null>(null);
   const [modelByEngine, setModelByEngine] = useState<Record<string, string>>({});
@@ -86,12 +88,13 @@ export function MetaAgentSelector({ onProceed, onSkip, projectName }: Props) {
   };
 
   // Initial + on-endpoint-change detection
-  const runDetect = async (oEp: string, lEp: string) => {
+  const runDetect = async (oEp: string, lEp: string, vEp: string) => {
     setDetections(null);
     try {
       const result = await invoke<AgentDetection[]>("detect_available_agents", {
         ollamaEndpoint: oEp,
         lmstudioEndpoint: lEp,
+        vllmEndpoint: vEp,
       });
       setDetections(result);
     } catch (e) {
@@ -107,7 +110,7 @@ export function MetaAgentSelector({ onProceed, onSkip, projectName }: Props) {
     if (engineModels.length === 0) {
       loadEngineModels().catch((e) => console.warn("[meta-agent] loadEngineModels", e));
     }
-    runDetect(ollamaEndpoint, lmstudioEndpoint);
+    runDetect(ollamaEndpoint, lmstudioEndpoint, vllmEndpoint);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -132,15 +135,17 @@ export function MetaAgentSelector({ onProceed, onSkip, projectName }: Props) {
     });
   }, [detections, engineModels]);
 
-  const onEndpointChange = (engine: "ollama" | "lmstudio", value: string) => {
+  const onEndpointChange = (engine: "ollama" | "lmstudio" | "vllm", value: string) => {
     if (engine === "ollama") setOllamaEndpoint(value);
-    else setLmstudioEndpoint(value);
+    else if (engine === "lmstudio") setLmstudioEndpoint(value);
+    else setVllmEndpoint(value);
 
     if (debounceRef.current) window.clearTimeout(debounceRef.current);
     debounceRef.current = window.setTimeout(() => {
       const o = engine === "ollama" ? value : ollamaEndpoint;
       const l = engine === "lmstudio" ? value : lmstudioEndpoint;
-      runDetect(o, l);
+      const v = engine === "vllm" ? value : vllmEndpoint;
+      runDetect(o, l, v);
     }, 600);
   };
 
@@ -169,7 +174,11 @@ export function MetaAgentSelector({ onProceed, onSkip, projectName }: Props) {
     if (!canProceed || !selectedEngine) return;
     const det = detections!.find((d) => d.engine === selectedEngine)!;
     const endpoint = det.kind === "http"
-      ? (selectedEngine === "ollama" ? ollamaEndpoint : lmstudioEndpoint)
+      ? (selectedEngine === "ollama"
+          ? ollamaEndpoint
+          : selectedEngine === "lmstudio"
+            ? lmstudioEndpoint
+            : vllmEndpoint)
       : undefined;
     onProceed({
       engine: selectedEngine,
@@ -253,8 +262,8 @@ export function MetaAgentSelector({ onProceed, onSkip, projectName }: Props) {
                       <span className="text-[10px] text-muted-foreground/60 shrink-0">Endpoint</span>
                       <input
                         type="text"
-                        value={d.engine === "ollama" ? ollamaEndpoint : lmstudioEndpoint}
-                        onChange={(e) => onEndpointChange(d.engine as "ollama" | "lmstudio", e.target.value)}
+                        value={d.engine === "ollama" ? ollamaEndpoint : d.engine === "lmstudio" ? lmstudioEndpoint : vllmEndpoint}
+                        onChange={(e) => onEndpointChange(d.engine as "ollama" | "lmstudio" | "vllm", e.target.value)}
                         className="flex-1 text-[10px] font-mono bg-background border border-border/60 rounded px-2 py-1 focus:outline-none focus:border-primary/60"
                       />
                     </div>
@@ -308,6 +317,8 @@ export function MetaAgentSelector({ onProceed, onSkip, projectName }: Props) {
                             ? t("meta_agent.ollama_install_hint")
                             : meta.installHintKey === "lmstudio_install_hint"
                             ? t("meta_agent.lmstudio_install_hint")
+                            : meta.installHintKey === "vllm_install_hint"
+                            ? t("meta_agent.vllm_install_hint")
                             : meta.installHint}
                         </span>
                       </div>
